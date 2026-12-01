@@ -127,7 +127,7 @@ export async function getPayrollPageData(period: string): Promise<PayrollPageDat
   next.setUTCMonth(next.getUTCMonth() + 1);
   const { data: payments, error: paymentsError } = await supabase
     .from("operational_transactions")
-    .select("description,gross_amount,economic_month,transaction_date,expense_provisions(name,economic_month,business_id)")
+    .select("description,gross_amount,economic_month,transaction_date,expense_provisions(name,category,expected_amount,economic_month,business_id)")
     .eq("business_id", membership.business_id)
     .in("type", ["expense", "fixed_cost"])
     .in("financial_status", ["verified", "historical_verified"])
@@ -145,7 +145,14 @@ export async function getPayrollPageData(period: string): Promise<PayrollPageDat
     const description = normalize(payment.description);
     const provisionName = normalize(linked?.name ?? "");
     const advance = /\b(quincena|anticipo)\b/;
-    if (!advance.test(description) && !advance.test(provisionName)) continue;
+    const partialPayrollPayment =
+      normalize(linked?.category ?? "") === "remuneraciones" &&
+      /^sueldo\b/.test(provisionName) &&
+      payment.transaction_date >= period &&
+      payment.transaction_date < next.toISOString().slice(0, 10) &&
+      Number(payment.gross_amount) < Number(linked?.expected_amount) &&
+      !/\b(saldo|finiquito|final)\b/.test(description);
+    if (!advance.test(description) && !advance.test(provisionName) && !partialPayrollPayment) continue;
     const words = `${description} ${provisionName}`.split(/[^a-z0-9]+/);
     const named = employees.filter((employee) => {
       const names = normalize(employee.fullName).split(/\s+/);
