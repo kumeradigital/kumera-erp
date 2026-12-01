@@ -127,21 +127,31 @@ export async function getPayrollPageData(period: string): Promise<PayrollPageDat
   next.setUTCMonth(next.getUTCMonth() + 1);
   const { data: payments, error: paymentsError } = await supabase
     .from("operational_transactions")
-    .select("description,gross_amount")
+    .select("description,gross_amount,economic_month,transaction_date,expense_provisions(name,economic_month,business_id)")
     .eq("business_id", membership.business_id)
     .in("type", ["expense", "fixed_cost"])
     .in("financial_status", ["verified", "historical_verified"])
-    .gte("transaction_date", period)
-    .lt("transaction_date", next.toISOString().slice(0, 10))
-    .or("description.ilike.%quincena%,description.ilike.%anticipo%");
+    .or("description.ilike.%quincena%,description.ilike.%anticipo%,provision_id.not.is.null");
   const normalize = (value: string) =>
     value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   const recordedAdvances: Record<string, number> = {};
   for (const payment of payments ?? []) {
-    const words = normalize(payment.description).split(/[^a-z0-9]+/);
+    const provision = Array.isArray(payment.expense_provisions)
+      ? payment.expense_provisions[0]
+      : payment.expense_provisions;
+    const linked = provision?.business_id === membership.business_id ? provision : null;
+    const month = linked?.economic_month ?? payment.economic_month ?? payment.transaction_date;
+    if (month < period || month >= next.toISOString().slice(0, 10)) continue;
+    const description = normalize(payment.description);
+    const provisionName = normalize(linked?.name ?? "");
+    const advance = /\b(quincena|anticipo)\b/;
+    if (!advance.test(description) && !advance.test(provisionName)) continue;
+    const words = `${description} ${provisionName}`.split(/[^a-z0-9]+/);
     const matches = employees.filter((employee) => {
       const names = normalize(employee.fullName).split(/\s+/);
-      return words.includes(names[0]) && names.slice(-2).some((name) => words.includes(name));
+      const role = normalize(employee.jobTitle);
+      return (words.includes(names[0]) && names.slice(-2).some((name) => words.includes(name)))
+        || (advance.test(description) && words.includes(role));
     });
     if (matches.length !== 1 || Number(payment.gross_amount) <= 0) continue;
     const id = matches[0].id;
