@@ -54,9 +54,7 @@ export function PayrollApp({ data }: { data: PayrollPageData }) {
                 contractualDays: slip.contractualDays,
                 otherTaxableEarnings: slip.otherTaxableEarnings,
                 otherNonTaxableEarnings: slip.otherNonTaxableEarnings,
-                advances: slip.paymentStatus === "paid"
-                  ? slip.advances
-                  : data.recordedAdvances[item.id] ?? slip.advances,
+                advances: slip.advances,
                 otherDeductions: slip.otherDeductions,
               }
             : { ...emptyInput, advances: data.recordedAdvances[item.id] ?? 0 },
