@@ -37,6 +37,9 @@ export function PayrollApp({ data }: { data: PayrollPageData }) {
   const [employeeId, setEmployeeId] = useState(data.employees[0]?.id || "");
   const employee = data.employees.find((item) => item.id === employeeId)!;
   const saved = data.slips.find((item) => item.employeeId === employeeId);
+  const periodLabel = new Intl.DateTimeFormat("es-CL", {
+    month: "long", year: "numeric", timeZone: "UTC",
+  }).format(new Date(`${data.period}T00:00:00Z`));
   const [drafts, setDrafts] = useState<Record<string, PayrollInput>>(() =>
     Object.fromEntries(
       data.employees.map((item) => {
@@ -51,17 +54,19 @@ export function PayrollApp({ data }: { data: PayrollPageData }) {
                 contractualDays: slip.contractualDays,
                 otherTaxableEarnings: slip.otherTaxableEarnings,
                 otherNonTaxableEarnings: slip.otherNonTaxableEarnings,
-                advances: slip.advances,
+                advances: slip.paymentStatus === "paid"
+                  ? slip.advances
+                  : data.recordedAdvances[item.id] ?? slip.advances,
                 otherDeductions: slip.otherDeductions,
               }
-            : emptyInput,
+            : { ...emptyInput, advances: data.recordedAdvances[item.id] ?? 0 },
         ];
       }),
     ),
   );
   const input = drafts[employeeId] || emptyInput;
   const calculation = useMemo(
-    () => calculatePayroll(employee, input),
+    () => employee ? calculatePayroll(employee, input) : null,
     [employee, input],
   );
   const [message, setMessage] = useState("");
@@ -79,17 +84,17 @@ export function PayrollApp({ data }: { data: PayrollPageData }) {
     startTransition(async () => {
       const result = await savePayrollSlipAction({
         employeeId,
-        period: "2026-10-01",
+        period: data.period,
         ...input,
-        paymentStatus: "paid",
-        paidOn: saved?.paidOn || "2026-11-01",
-        notes: saved?.notes || "Liquidación de octubre de 2026.",
+        paymentStatus: saved?.paymentStatus ?? "draft",
+        paidOn: saved?.paidOn,
+        notes: saved?.notes,
       });
       setMessage(result.message);
     });
   }
 
-  if (!employee) return null;
+  if (!employee || !calculation) return <p>No hay trabajadores disponibles.</p>;
   return (
     <main className="mx-auto max-w-7xl p-4 md:p-8">
       <div className="no-print flex flex-wrap items-end justify-between gap-4">
@@ -122,8 +127,7 @@ export function PayrollApp({ data }: { data: PayrollPageData }) {
 
       {!data.databaseReady && (
         <p className="no-print mt-5 rounded-xl border border-[#e7c76f] bg-[#fff8dc] p-4 text-sm font-bold text-[#6d5614]">
-          El ejercicio funciona con los datos precargados. Falta aplicar la
-          migración de remuneraciones para guardar cambios en la base de datos.
+          No se pudieron verificar todos los datos de remuneraciones y Finanzas.
         </p>
       )}
       {message && (
@@ -160,7 +164,7 @@ export function PayrollApp({ data }: { data: PayrollPageData }) {
           <div className="flex items-center gap-3 border-b border-[#e2e2d9] pb-4">
             <Calculator className="text-[#235b45]" />
             <div>
-              <h2 className="font-black">Variables de octubre</h2>
+              <h2 className="font-black">Variables de {periodLabel}</h2>
               <p className="mt-1 text-xs text-[#747970]">
                 Modifica los datos y el cálculo se actualiza de inmediato.
               </p>
@@ -192,6 +196,9 @@ export function PayrollApp({ data }: { data: PayrollPageData }) {
               value={input.advances}
               onChange={(value) => update("advances", value)}
             />
+            {data.recordedAdvances[employeeId] > 0 && (
+              <p className="text-xs">Anticipos registrados en Finanzas: {money.format(data.recordedAdvances[employeeId])}</p>
+            )}
             <NumberField
               label="Otros descuentos autorizados"
               value={input.otherDeductions}
@@ -298,7 +305,11 @@ function Payslip({
           <div className="text-left md:text-right">
             <FileText className="mb-2 inline text-[#235b45]" />
             <h2 className="text-xl font-black">Liquidación de sueldo</h2>
-            <p className="mt-1 font-bold">Octubre 2026</p>
+            <p className="mt-1 font-bold capitalize">
+              {new Intl.DateTimeFormat("es-CL", {
+                month: "long", year: "numeric", timeZone: "UTC",
+              }).format(new Date(`${data.period}T00:00:00Z`))}
+            </p>
           </div>
         </div>
       </header>

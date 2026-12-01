@@ -50,6 +50,8 @@ export type PayrollSavedSlip = PayrollInput &
   };
 
 export type PayrollPageData = {
+  period: string;
+  recordedAdvances: Record<string, number>;
   business: {
     legalName: string;
     rut: string;

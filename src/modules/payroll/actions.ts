@@ -8,7 +8,7 @@ import type { PayrollEmployee } from "./types";
 
 const payloadSchema = z.object({
   employeeId: z.string().uuid(),
-  period: z.literal("2026-10-01"),
+  period: z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])-01$/),
   workedDays: z.number().int().min(0).max(30),
   contractualDays: z.literal(30),
   otherTaxableEarnings: z.number().int().min(0),

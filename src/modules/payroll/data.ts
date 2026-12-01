@@ -60,7 +60,7 @@ function fallbackSlips(): PayrollSavedSlip[] {
   });
 }
 
-export async function getPayrollPageData(): Promise<PayrollPageData> {
+export async function getPayrollPageData(period: string): Promise<PayrollPageData> {
   const supabase = await createClient();
   const {
     data: { user },
@@ -92,6 +92,8 @@ export async function getPayrollPageData(): Promise<PayrollPageData> {
   const business = businessResult.data;
   if (employeesResult.error || !employeesResult.data) {
     return {
+      period,
+      recordedAdvances: {},
       business: {
         legalName: business?.legal_name || "GOYA SpA",
         rut: business?.rut || "78.460.151-K",
@@ -99,7 +101,7 @@ export async function getPayrollPageData(): Promise<PayrollPageData> {
         commune: business?.commune || "Ñuñoa",
       },
       employees: fallbackEmployees,
-      slips: fallbackSlips(),
+      slips: fallbackSlips().filter((slip) => slip.period === period),
       databaseReady: false,
     };
   }
@@ -116,11 +118,35 @@ export async function getPayrollPageData(): Promise<PayrollPageData> {
     mealAllowance: Number(row.meal_allowance),
     transportAllowance: Number(row.transport_allowance),
   }));
-  const { data: slipRows } = await supabase
+  const { data: slipRows, error: slipsError } = await supabase
     .from("payroll_slips")
     .select("*")
     .eq("business_id", membership.business_id)
-    .eq("period", "2026-10-01");
+    .eq("period", period);
+  const next = new Date(`${period}T00:00:00Z`);
+  next.setUTCMonth(next.getUTCMonth() + 1);
+  const { data: payments, error: paymentsError } = await supabase
+    .from("operational_transactions")
+    .select("description,gross_amount")
+    .eq("business_id", membership.business_id)
+    .in("type", ["expense", "fixed_cost"])
+    .in("financial_status", ["verified", "historical_verified"])
+    .gte("transaction_date", period)
+    .lt("transaction_date", next.toISOString().slice(0, 10))
+    .or("description.ilike.%quincena%,description.ilike.%anticipo%");
+  const normalize = (value: string) =>
+    value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const recordedAdvances: Record<string, number> = {};
+  for (const payment of payments ?? []) {
+    const words = normalize(payment.description).split(/[^a-z0-9]+/);
+    const matches = employees.filter((employee) => {
+      const names = normalize(employee.fullName).split(/\s+/);
+      return words.includes(names[0]) && names.slice(-2).some((name) => words.includes(name));
+    });
+    if (matches.length !== 1 || Number(payment.gross_amount) <= 0) continue;
+    const id = matches[0].id;
+    recordedAdvances[id] = (recordedAdvances[id] ?? 0) + Number(payment.gross_amount);
+  }
   const slips: PayrollSavedSlip[] = (slipRows || []).map((row) => ({
     id: row.id,
     employeeId: row.employee_id,
@@ -173,6 +199,8 @@ export async function getPayrollPageData(): Promise<PayrollPageData> {
     notes: row.notes || undefined,
   }));
   return {
+    period,
+    recordedAdvances,
     business: {
       legalName: business?.legal_name || "GOYA SpA",
       rut: business?.rut || "78.460.151-K",
@@ -181,6 +209,6 @@ export async function getPayrollPageData(): Promise<PayrollPageData> {
     },
     employees,
     slips,
-    databaseReady: true,
+    databaseReady: !slipsError && !paymentsError,
   };
 }
