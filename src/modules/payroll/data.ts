@@ -147,11 +147,13 @@ export async function getPayrollPageData(period: string): Promise<PayrollPageDat
     const advance = /\b(quincena|anticipo)\b/;
     if (!advance.test(description) && !advance.test(provisionName)) continue;
     const words = `${description} ${provisionName}`.split(/[^a-z0-9]+/);
-    const matches = employees.filter((employee) => {
+    const named = employees.filter((employee) => {
       const names = normalize(employee.fullName).split(/\s+/);
-      const role = normalize(employee.jobTitle);
-      return (words.includes(names[0]) && names.slice(-2).some((name) => words.includes(name)))
-        || (advance.test(description) && words.includes(role));
+      return words.includes(names[0]);
+    });
+    const matches = named.length ? named : employees.filter((employee) => {
+      const role = normalize(employee.jobTitle).replace(/^maestr[oa]\s+/, "");
+      return role && ` ${words.join(" ")} `.includes(` ${role} `);
     });
     if (matches.length !== 1 || Number(payment.gross_amount) <= 0) continue;
     const id = matches[0].id;
